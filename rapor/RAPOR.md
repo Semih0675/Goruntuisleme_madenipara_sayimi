@@ -99,9 +99,29 @@ Kotlin ile yazıldı. Her kamera karesinde şu adımlar çalışır:
 3. TensorFlow Lite modeli çalışır.
 4. Skoru eşiğin altında kalan kutular atılır.
 5. Sınıftan bağımsız NMS uygulanır, böylece aynı para iki kez sayılmaz.
-6. Kalan paraların değerleri toplanır, adetle birlikte ekrana yazılır.
+6. Paraların türü, birbirlerine göre boylarıyla düzeltilir (aşağıda).
+7. Paraların değerleri toplanır, adetle birlikte ekrana yazılır.
 
 Eğitilen model TFLite'a çevrildi (12,8 MB). Aynı girdide PyTorch modeliyle karşılaştırıldığında kutular arasındaki fark en çok 0,001 piksel, skorlar arasındaki fark yaklaşık 10⁻⁷ çıktı. Yani dönüştürme doğruluğu düşürmedi.
+
+### Boyut bilgisiyle düzeltme
+
+5, 10 ve 25 kuruşun portreli yüzleri aynı olduğu için bu paraları görünüşleri değil, çapları ayırır. Tedavüldeki paraların çapları sırasıyla 17,5 / 18,5 / 20,5 mm; 50 kr, 1 TL ve 5 TL için 23,85 / 26,15 / 28,15 mm'dir.
+
+Kameranın uzaklığı bilinmediğinden karedeki bütün paralar birlikte cetvel olarak kullanılır. Her kutu için şu model kurulur:
+
+`log(kutu boyu) = a + b·x + c·y + log(gerçek çap)`
+
+Burada a ölçeği, b ve c ise telefon eğik tutulduğunda ölçeğin kare boyunca değişmesini anlatır. Tür olasılıkları ile a, b, c sırayla güncellenir (EM algoritması). Boyu hiçbir türe uymayan kutularda model skoru geçerli kalır. Ayarlar doğrulama setinde seçildi, test setinde bir kez ölçüldü (telefondaki TFLite modeliyle):
+
+| Toplam tutarı tam doğru fotoğraf | Yalnızca model | Model + çap |
+|---|---|---|
+| Doğrulama | 174/279 | 181/279 |
+| Test | 173/280 (%62) | 179/280 (%64) |
+
+Kazanç küçük ama iki sette de aynı yöndedir. Test setinde 10 fotoğraf düzeldi, 4 fotoğraf bozuldu. 25 kuruşa kayan 10 kuruşlar 20'den 11'e indi. 5 ve 10 kuruşun çapı ise yalnızca %6 farklıdır, kutudan ölçülen boyun hatası %3-4 olduğu için bu iki parayı ayırmaya çoğu zaman yetmez. Tek başına boy, 5 ile 10 kuruşu ancak %74 doğrulukla ayırabildi. Kutu yerine paranın kenarına elips oturtmak da denendi, belirgin bir iyileşme vermedi.
+
+### Hız
 
 Telefondaki hız (FPS, çıkarım süresi) henüz ölçülmedi.
 
@@ -124,23 +144,23 @@ Bu türden 60 hatalı kesit tek tek incelendi. Yaklaşık 50'sinde paranın **At
 
 ## 9. Sonuç ve gelecek çalışmalar
 
-Çok paralı fotoğraflarla eğitilen model, paraların %99'unu buluyor ve adedi fotoğrafların %89'unda doğru sayıyor. Toplam tutar fotoğrafların %61'inde kuruşu kuruşuna doğru, ortalama hata 11 kuruş.
+Çok paralı fotoğraflarla eğitilen model, paraların %99'unu buluyor ve adedi fotoğrafların %89'unda doğru sayıyor. Toplam tutar, çap düzeltmesiyle birlikte fotoğrafların %64'ünde kuruşu kuruşuna doğru.
 
 Sınırlamalar:
 
 - 5 TL için eğitimde yalnızca 20 örnek vardı, bu sınıf güvenilir değildir.
-- Test fotoğrafları da eğitimle aynı kaynaklardan gelir. Başka telefon, ışık ve zeminde sonuç daha düşük olabilir.
+- Veri setlerinde aynı para takımı birçok kez farklı dizilişle çekilmiştir (279 doğrulama fotoğrafında yalnızca 105 farklı para bileşimi var). Ayrıca test fotoğrafları da eğitimle aynı kaynaklardan gelir. Başka telefon, ışık ve zeminde sonuç daha düşük olabilir.
 
 Geliştirme önerileri:
 
-- Portreli yüzler için boyut bilgisini kullanmak: aynı karede güvenle tanınan 50 kr ya da 1 TL ölçek alınıp küçük paraların çapı hesaplanabilir.
-- Arka arkaya gelen karelerin sonuçlarını birleştirerek anlık hataları azaltmak.
+- Arka arkaya gelen karelerdeki boy ölçümlerinin ortalamasını almak. Bu, 5 ve 10 kuruşu ayırmaya yetecek ölçüm hassasiyetini sağlayabilir.
 - Kendi çektiğimiz fotoğrafları, özellikle 5 TL'yi, eğitime eklemek.
 
 ## Kaynakça
 
 - Ultralytics YOLOv8: https://docs.ultralytics.com
 - TensorFlow Lite / LiteRT: https://ai.google.dev/edge/litert
+- Madeni para çapları: https://en.wikipedia.org/wiki/Coins_of_Turkey
 - Android CameraX: https://developer.android.com/media/camera/camerax
 - velicankurt/CoinDetectionProject: https://github.com/velicankurt/CoinDetectionProject
 - beytullahagitakgun/yoloV5madenipara: https://github.com/beytullahagitakgun/yoloV5madenipara

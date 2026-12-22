@@ -12,9 +12,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import kotlin.math.roundToInt
 
 /** Bir tespit: kutu orijinal görüntü pikselinde. */
-data class Detection(val box: RectF, val classId: Int, val score: Float)
+data class Detection(
+    val box: RectF,
+    val classId: Int,
+    val score: Float,
+    val classScores: FloatArray,
+)
 
 /**
  * YOLOv8 TFLite modelini çalıştırır.
@@ -46,6 +52,7 @@ class CoinDetector(
     private val letterbox: Bitmap
     private val letterboxCanvas: Canvas
     private val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val sizeRefiner: SizeRefiner?
 
     init {
         // values.txt satırları: "sinif_adi,deger"  (Colab notebook'u üretiyor)
@@ -53,6 +60,10 @@ class CoinDetector(
             .map { it.trim() }.filter { it.isNotEmpty() }
         labels = rows.map { it.substringBeforeLast(",") }
         values = rows.map { it.substringAfterLast(",").toDouble() }
+
+        // Bütün paraların çapı biliniyorsa boyut düzeltmesi açılır
+        val diameters = values.mapNotNull { SizeRefiner.DIAMETER_MM[(it * 100).roundToInt()] }
+        sizeRefiner = if (diameters.size == values.size) SizeRefiner(diameters) else null
 
         val options = Interpreter.Options().apply { setNumThreads(4) }
         interpreter = Interpreter(loadModel(context, modelFile), options)
@@ -142,11 +153,23 @@ class CoinDetector(
                 ((cx + w / 2) - padX) / scale,
                 ((cy + h / 2) - padY) / scale,
             )
-            candidates.add(Detection(box, best, bestScore))
+            candidates.add(Detection(box, best, bestScore, FloatArray(numClasses) { at(4 + it, i) }))
         }
 
         // 5) NMS: sınıftan bağımsız, çünkü aynı para iki sınıf olarak sayılmamalı
-        return nms(candidates)
+        val coins = nms(candidates)
+
+        // 6) Türü, paraların birbirine göre boyuyla düzelt
+        val refiner = sizeRefiner ?: return coins
+        val unit = scale.toDouble() / inputSize   // orijinal piksel -> 0..1
+        val ids = refiner.refine(
+            DoubleArray(coins.size) { coins[it].box.centerX() * unit },
+            DoubleArray(coins.size) { coins[it].box.centerY() * unit },
+            DoubleArray(coins.size) { coins[it].box.width() * unit },
+            DoubleArray(coins.size) { coins[it].box.height() * unit },
+            coins.map { it.classScores },
+        )
+        return coins.mapIndexed { i, d -> d.copy(classId = ids[i]) }
     }
 
     private fun nms(dets: List<Detection>): List<Detection> {
