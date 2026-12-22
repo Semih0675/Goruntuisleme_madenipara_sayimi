@@ -6,7 +6,7 @@ Ekranda örneğin şöyle görünür: **8 para · toplam 3,75 TL** (3 × 1 TL, 1
 
 ## Yöntem
 
-1. **Veri:** Roboflow'daki [turkish_currency_rf](https://universe.roboflow.com/eda-nur-hqwbu/turkish_currency_rf) dataset'i (CC BY 4.0). Banknot sınıfları çıkarılır, kendi çektiğimiz fotoğraflar (5 TL madeni para dahil) eklenir.
+1. **Veri:** Çoğunda 5-15 karışık para olan üç açık veri seti birleştirilir (yaklaşık 2.800 fotoğraf, 26.000 etiketli para). 5 TL madeni para örneği çok az olduğu için bu sınıf henüz güvenilir değil.
 2. **Model:** YOLOv8n nesne tespiti, Google Colab'da eğitilir.
 3. **Mobil:** Model TFLite'a çevrilir; Android'de CameraX ile alınan her kare letterbox ile 640×640'a getirilir, model çalıştırılır, NMS uygulanır ve tespit edilen paraların değerleri toplanır.
 
@@ -14,7 +14,7 @@ Ekranda örneğin şöyle görünür: **8 para · toplam 3,75 TL** (3 × 1 TL, 1
 
 | Klasör | İçerik |
 |---|---|
-| `notebooks/` | Colab eğitim notebook'u: indirme, banknot silme, eğitim, test, TFLite export |
+| `notebooks/` | Colab eğitim notebook'u: veri birleştirme, eğitim, test, TFLite export |
 | `android/` | Kotlin + CameraX + TensorFlow Lite uygulaması |
 | `rapor/` | Proje raporu |
 
@@ -24,18 +24,20 @@ Ekranda örneğin şöyle görünür: **8 para · toplam 3,75 TL** (3 × 1 TL, 1
 
 1. `notebooks/madeni_para_yolo_egitim.ipynb` dosyasını [Colab](https://colab.research.google.com)'da aç ("Dosya > Not defteri yükle").
 2. Çalışma zamanını **T4 GPU** yap.
-3. Hücreleri sırayla çalıştır; ilk hücre Google Drive izni ve Roboflow API key'ini soracak.
-4. Drive'daki `madeni_para_model` klasöründen `best.tflite` ve `values.txt` dosyalarını al.
+3. "Tümünü çalıştır"a bas ve Google Drive iznini ver.
+4. Drive'daki `madeni_para_model_v2` klasöründen `best.tflite` ve `values.txt` dosyalarını al.
 
 
 ### 2. Uygulamayı çalıştır
 
 1. `best.tflite` ve `values.txt` dosyalarını `android/app/src/main/assets/` klasörüne koy.
-2. Android Studio'da **File > Open** ile `android` klasörünü aç, Gradle sync'in bitmesini bekle.
+2. Android Studio'da **File > Open** ile `android` klasörünü aç, Gradle sync'in bitmesini bekle. JDK hatası çıkarsa Settings > Build Tools > Gradle bölümünde Gradle JDK olarak 17 seç.
 3. Telefonu USB ile bağla (Geliştirici seçenekleri > USB hata ayıklama açık olmalı) ve ▶ Run'a bas.
 
 ## Kaynaklar
 
 - Ultralytics YOLOv8: https://docs.ultralytics.com
-- turkish_currency_rf dataset'i (CC BY 4.0): https://universe.roboflow.com/eda-nur-hqwbu/turkish_currency_rf
-- Benzer çalışma: https://github.com/ynsgkturk/CoinDetectionProject
+- Veri: https://github.com/velicankurt/CoinDetectionProject
+- Veri: https://github.com/beytullahagitakgun/yoloV5madenipara
+- Veri (5 TL dahil): https://github.com/alp-cihan/coin-classifier
+- İlk sürümde kullanılan veri, turkish_currency_rf (CC BY 4.0): https://universe.roboflow.com/eda-nur-hqwbu/turkish_currency_rf
