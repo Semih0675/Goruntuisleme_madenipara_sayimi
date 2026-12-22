@@ -6,7 +6,7 @@ Ekranda örneğin şöyle görünür: **8 para · toplam 3,75 TL** (3 × 1 TL, 1
 
 ## Yöntem
 
-1. **Veri:** Çoğunda 5-15 karışık para olan üç açık veri seti birleştirilir (yaklaşık 2.800 fotoğraf, 26.000 etiketli para). 5 TL madeni para örneği çok az olduğu için bu sınıf henüz güvenilir değil.
+1. **Veri:** Çoğunda 5-15 karışık para olan üç açık veri seti birleştirilir (yaklaşık 2.800 fotoğraf, 23.600 etiketli para). 5 TL madeni para örneği çok az olduğu için bu sınıf henüz güvenilir değil.
 2. **Model:** YOLOv8n nesne tespiti, Google Colab'da eğitilir.
 3. **Mobil:** Model TFLite'a çevrilir; Android'de CameraX ile alınan her kare letterbox ile 640×640'a getirilir, model çalıştırılır, NMS uygulanır ve tespit edilen paraların değerleri toplanır.
 
