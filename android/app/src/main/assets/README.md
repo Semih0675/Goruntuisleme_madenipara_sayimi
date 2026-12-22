@@ -1,4 +1,4 @@
-Colab notebook'unun indirdiği `coin_model.zip` içindeki şu iki dosyayı buraya koy:
+Colab notebook'unun Drive'daki `madeni_para_model` klasörüne kaydettiği şu iki dosyayı buraya koy:
 
 - `best.tflite`
 - `values.txt`
