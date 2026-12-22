@@ -1,57 +1,148 @@
 # Proje Raporu: Görüntü İşleme ile Madeni Para Sayımı
 
-> Taslak. Eğitim sonuçları geldikçe doldurulacak.
-
 ## 1. Giriş ve problem tanımı
-## 2. İlgili çalışmalar
+
+Bu projede, masaya rastgele atılmış 10-15 Türk madeni parasını telefon kamerasıyla gerçek zamanlı tanıyan, sayan ve toplam tutarı hesaplayan bir Android uygulaması geliştirildi. Tanınan paralar: 5, 10, 25 ve 50 kuruş, 1 TL ve 5 TL.
+
+Problemi zorlaştıran noktalar:
+
+- 5, 10 ve 25 kuruş renk ve desen olarak birbirine çok benzer. Aralarındaki boyut farkı da kameranın uzaklığı bilinmediği için tek başına kullanılamaz.
+- Paralar her açıda durabilir, ön ya da arka yüzleri görünebilir ve birbirine değebilir.
+- Metal yüzey ışığı yansıtır.
+- Toplam tutarın doğru çıkması için karedeki **bütün** paraların doğru tanınması gerekir. Tek bir hata toplamı bozar.
+
+## 2. Yöntem seçimi
+
+Klasik yaklaşımda paralar Hough çember dönüşümüyle bulunur, sonra renk ve yarıçapa göre sınıflandırılır. Bu yöntem ışığa ve kamera uzaklığına çok bağlıdır. Bu yüzden konum ve sınıfı tek adımda bulan, telefonda çalışacak kadar küçük bir nesne tespit ağı olan **YOLOv8n** seçildi. Klasik yöntem bu projede denenmedi, karşılaştırma sonucu verilmiyor.
+
 ## 3. Veri seti
-- Kaynak: Roboflow, turkish_currency_rf (CC BY 4.0)
-- Banknot sınıfları ve hiç madeni para içermeyen 999 görüntü çıkarıldı, geriye 511 görüntü kaldı (459 eğitim, 32 doğrulama, 20 test)
 
-| Sınıf | Eğitim | Doğrulama | Test |
+Üç açık veri seti birleştirildi. Fotoğrafların çoğunda aynı karede 5-16 karışık para vardır.
+
+| Kaynak | Fotoğraf | Etiketli para |
+|---|---|---|
+| velicankurt/CoinDetectionProject | 1.547 | 14.767 |
+| beytullahagitakgun/yoloV5madenipara | 1.224 | 8.603 |
+| alp-cihan/coin-classifier (24 adet 5 TL içerir) | 25 | 247 |
+
+Bu depolarda lisans belirtilmemiştir, bu nedenle fotoğraflar proje deposuna konmadı.
+
+**Veri sızıntısını önleme:** İlk iki sette birbirinin kopyası ya da neredeyse aynısı olan yaklaşık 440 fotoğraf bulundu. Bunlar rastgele bölünseydi aynı sahne hem eğitimde hem testte yer alır, sonuç olduğundan iyi görünürdü. Fotoğraflar algısal hash (dHash, 16×16) ile gruplandı ve her grup bütünüyle tek bir bölüme kondu.
+
+| Etiketli para | Eğitim | Doğrulama | Test |
 |---|---|---|---|
-| 5 kr | 138 | 8 | 3 |
-| 10 kr | 75 | 5 | 2 |
-| 25 kr | 99 | 7 | 6 |
-| 50 kr | 114 | 9 | 6 |
-| 1 TL | 108 | 10 | 8 |
+| 5 kr | 3.198 | 392 | 391 |
+| 10 kr | 3.446 | 469 | 499 |
+| 25 kr | 4.507 | 578 | 668 |
+| 50 kr | 3.413 | 544 | 485 |
+| 1 TL | 3.859 | 597 | 538 |
+| 5 TL | 20 | 2 | 2 |
+| **Fotoğraf** | **2.237** | **279** | **280** |
 
-(Sayılar etiketlenmiş para adedidir.)
-
-- Görüntülerin çoğunda tek para var. Kendi çektiğimiz, çok paralı fotoğraflar henüz eklenmedi.
-- 5 TL madeni para veri setinde yok.
 ## 4. Ön işleme ve veri artırma
-- Letterbox yeniden boyutlandırma, normalizasyon
-- Augmentation: renk/parlaklık (HSV), 0-180° döndürme, ölçek, mosaic; yatay/dikey çevirme neden kapalı
+
+- Uzun kenar en çok 1080 piksele küçültülür. Eğitimde ve uygulamada görüntü, oranı bozulmadan 640×640 kareye yerleştirilir (letterbox) ve 0-1 aralığına getirilir.
+- Eğitim fotoğraflarının 90, 180 ya da 270 derece döndürülmüş birer kopyası eklendi (toplam 4.614 fotoğraf, 5 TL'li fotoğrafların 8'er kopyası var). Ara açılar kullanılmadı, çünkü döndürülen kutunun çevresine çizilen yeni kutu paradan büyük olur ve etiketi bozar.
+- Eğitim sırasında renk ve parlaklık (HSV), ölçek ve mosaic artırma uygulandı.
+- Yatay ve dikey aynalama kapalıdır, çünkü paranın üstündeki rakamlar ters döner.
+
 ## 5. Model ve eğitim
-- YOLOv8n, 3,13 milyon parametre, COCO ön eğitimli ağırlıklardan başlatıldı
-- 100 epoch, 640×640 giriş, batch 16, Google Colab Tesla T4
+
+- YOLOv8n, 3,13 milyon parametre, COCO ağırlıklarından başlatıldı.
+- 640×640 giriş, batch 16, Google Colab Tesla T4.
+- En çok 60 epoch planlandı. Doğrulama sonucu 15 epoch boyunca iyileşmediği için eğitim 37. epoch'ta kendiliğinden durdu (yaklaşık 35 dakika). En iyi epoch'un ağırlıkları kullanıldı.
 
 ![Eğitim eğrileri](gorseller/egitim_egrileri.png)
+
 ## 6. Sonuçlar
-Test seti (20 görüntü, 25 para):
+
+Test setinde modelin eğitimde görmediği 280 fotoğraf ve 2.583 para vardır.
 
 | mAP@50 | mAP@50-95 | Precision | Recall |
 |---|---|---|---|
-| 0,917 | 0,766 | 0,894 | 0,835 |
+| 0,979 | 0,880 | 0,954 | 0,926 |
 
-| Sınıf | mAP@50 | mAP@50-95 |
-|---|---|---|
-| 5 kr | 1,000 | 0,866 |
-| 10 kr | 0,646 | 0,582 |
-| 25 kr | 0,952 | 0,787 |
-| 50 kr | 1,000 | 0,771 |
-| 1 TL | 0,986 | 0,824 |
+| Sınıf | Precision | Recall | mAP@50 | mAP@50-95 |
+|---|---|---|---|---|
+| 5 kr | 0,912 | 0,817 | 0,945 | 0,829 |
+| 10 kr | 0,959 | 0,803 | 0,961 | 0,858 |
+| 25 kr | 0,954 | 0,964 | 0,980 | 0,876 |
+| 50 kr | 0,985 | 0,988 | 0,990 | 0,901 |
+| 1 TL | 0,993 | 0,985 | 0,996 | 0,914 |
+| 5 TL | 0,923 | 1,000 | 1,000 | 0,900 |
 
-Test seti çok küçük (örneğin 10 kr için yalnızca 2 para), bu yüzden sınıf bazındaki değerler kaba birer göstergedir.
+5 TL satırı yalnızca 2 paraya dayanır ve güvenilir değildir.
 
 ![Confusion matrix](gorseller/confusion_matrix.png)
 ![PR eğrisi](gorseller/pr_egrisi.png)
+
+### Sayım ve toplam tutar
+
+Uygulamanın asıl işi doğru adedi ve toplamı bulmaktır, bu yüzden mAP'in yanında bunlar da ölçüldü. Karşılaştırmadaki ilk model, çoğunda tek para olan 511 fotoğrafla eğitilmişti (turkish_currency_rf, 5 TL sınıfı yok). İki model de aynı 280 test fotoğrafında, 0,40 skor eşiğiyle çalıştırıldı.
+
+| | İlk model | Son model |
+|---|---|---|
+| Bulunan para | %47,3 | %99,0 |
+| Yeri ve türü doğru para | %26,1 | %93,8 |
+| Para adedi doğru fotoğraf | 30/280 (%11) | 250/280 (%89) |
+| Toplam tutarı tam doğru fotoğraf | 12/280 (%4) | 171/280 (%61) |
+| Toplam tutarda ortalama hata | 1,64 TL | 0,11 TL |
+
+Skor eşiği test setine bakılmadan, doğrulama setinde 0,20-0,60 arası denenerek seçildi. 0,30-0,40 arası en çok doğru toplamı verdi (179/279).
+
 ## 7. Mobil uygulama
-- CameraX → letterbox → TFLite → NMS → toplam
-- Telefonda FPS ve çıkarım süresi
+
+Kotlin ile yazıldı. Her kamera karesinde şu adımlar çalışır:
+
+1. CameraX son kareyi verir.
+2. Kare letterbox ile 640×640'a getirilir.
+3. TensorFlow Lite modeli çalışır.
+4. Skoru eşiğin altında kalan kutular atılır.
+5. Sınıftan bağımsız NMS uygulanır, böylece aynı para iki kez sayılmaz.
+6. Kalan paraların değerleri toplanır, adetle birlikte ekrana yazılır.
+
+Eğitilen model TFLite'a çevrildi (12,8 MB). Aynı girdide PyTorch modeliyle karşılaştırıldığında kutular arasındaki fark en çok 0,001 piksel, skorlar arasındaki fark yaklaşık 10⁻⁷ çıktı. Yani dönüştürme doğruluğu düşürmedi.
+
+Telefondaki hız (FPS, çıkarım süresi) henüz ölçülmedi.
+
 ## 8. Hata analizi
-- Test setindeki sınıf karışıklıklarının hepsi 25 kr yönünde: 2 adet 10 kr'nin 1'i, 3 adet 5 kr'nin 1'i ve 8 adet 1 TL'nin 1'i 25 kr olarak tahmin edildi
-- Üst üste binen paralar ve yansıma: kendi fotoğraflarımızla denenecek
+
+0,50 eşiğinde türü yanlış tahmin edilen paraların büyük bölümü en küçük üç para arasındadır:
+
+| Gerçek → tahmin | Adet |
+|---|---|
+| 10 kr → 5 kr | 46 |
+| 5 kr → 10 kr | 23 |
+| 10 kr → 25 kr | 20 |
+| 5 kr → 25 kr | 18 |
+
+Bu türden 60 hatalı kesit tek tek incelendi. Yaklaşık 50'sinde paranın **Atatürk portreli yüzü** üstteydi. Bu yüz 5, 10 ve 25 kuruşta neredeyse aynıdır, paraları ayıran tek şey birkaç milimetrelik çap farkıdır. Hatalar arasında rakamlı yüzü üstte olan paralar bu yüzden azınlıktadır.
+
+- 50 kr ve 1 TL iki renkli oldukları için neredeyse hiç karışmaz (doğru sınıflanma %99).
+- Paraların yeri neredeyse her zaman bulunur (%99). Toplamı bozan şey kaçırılan para değil, yanlış türdür. Karışan paralar küçük değerli olduğu için ortalama hata 11 kuruşta kalır.
+- Kalan hatalar üst üste binen, bulanık ya da çok eğik görünen paralardadır.
+
 ## 9. Sonuç ve gelecek çalışmalar
+
+Çok paralı fotoğraflarla eğitilen model, paraların %99'unu buluyor ve adedi fotoğrafların %89'unda doğru sayıyor. Toplam tutar fotoğrafların %61'inde kuruşu kuruşuna doğru, ortalama hata 11 kuruş.
+
+Sınırlamalar:
+
+- 5 TL için eğitimde yalnızca 20 örnek vardı, bu sınıf güvenilir değildir.
+- Test fotoğrafları da eğitimle aynı kaynaklardan gelir. Başka telefon, ışık ve zeminde sonuç daha düşük olabilir.
+
+Geliştirme önerileri:
+
+- Portreli yüzler için boyut bilgisini kullanmak: aynı karede güvenle tanınan 50 kr ya da 1 TL ölçek alınıp küçük paraların çapı hesaplanabilir.
+- Arka arkaya gelen karelerin sonuçlarını birleştirerek anlık hataları azaltmak.
+- Kendi çektiğimiz fotoğrafları, özellikle 5 TL'yi, eğitime eklemek.
+
 ## Kaynakça
+
+- Ultralytics YOLOv8: https://docs.ultralytics.com
+- TensorFlow Lite / LiteRT: https://ai.google.dev/edge/litert
+- Android CameraX: https://developer.android.com/media/camera/camerax
+- velicankurt/CoinDetectionProject: https://github.com/velicankurt/CoinDetectionProject
+- beytullahagitakgun/yoloV5madenipara: https://github.com/beytullahagitakgun/yoloV5madenipara
+- alp-cihan/coin-classifier: https://github.com/alp-cihan/coin-classifier
+- turkish_currency_rf (ilk model, CC BY 4.0): https://universe.roboflow.com/eda-nur-hqwbu/turkish_currency_rf

@@ -10,6 +10,16 @@ Ekranda örneğin şöyle görünür: **8 para · toplam 3,75 TL** (3 × 1 TL, 1
 2. **Model:** YOLOv8n nesne tespiti, Google Colab'da eğitilir.
 3. **Mobil:** Model TFLite'a çevrilir; Android'de CameraX ile alınan her kare letterbox ile 640×640'a getirilir, model çalıştırılır, NMS uygulanır ve tespit edilen paraların değerleri toplanır.
 
+## Sonuç
+
+Modelin eğitimde görmediği 280 fotoğrafta (2.583 para):
+
+- mAP@50: 0,979
+- Para adedi doğru: 250/280 fotoğraf (%89)
+- Toplam tutar tam doğru: 171/280 fotoğraf (%61), ortalama hata 0,11 TL
+
+Hataların çoğu portreli yüzü üstte duran 5, 10 ve 25 kuruşlardadır, çünkü bu yüzler neredeyse aynıdır. Ayrıntılar `rapor/RAPOR.md` içinde.
+
 ## Klasörler
 
 | Klasör | İçerik |

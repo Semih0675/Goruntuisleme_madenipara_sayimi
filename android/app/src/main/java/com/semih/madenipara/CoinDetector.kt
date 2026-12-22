@@ -28,7 +28,7 @@ class CoinDetector(
     context: Context,
     modelFile: String = "best.tflite",
     labelsFile: String = "values.txt",
-    private val confThreshold: Float = 0.5f,
+    private val confThreshold: Float = 0.4f,
     private val iouThreshold: Float = 0.5f,
 ) {
     val labels: List<String>
