@@ -24,10 +24,9 @@ Ekranda örneğin şöyle görünür: **8 para · toplam 3,75 TL** (3 × 1 TL, 1
 
 1. `notebooks/madeni_para_yolo_egitim.ipynb` dosyasını [Colab](https://colab.research.google.com)'da aç ("Dosya > Not defteri yükle").
 2. Çalışma zamanını **T4 GPU** yap.
-3. 2. hücreye Roboflow API key'ini yaz, hücreleri sırayla çalıştır.
+3. Hücreleri sırayla çalıştır; 2. hücre Roboflow API key'ini soracak.
 4. En sonda inen `coin_model.zip` içinden `best_float16.tflite` ve `values.txt` dosyalarını al.
 
-> API key'i notebook'a yazdıktan sonra notebook'u repoya geri koyma, ya da koymadan önce key'i sil.
 
 ### 2. Uygulamayı çalıştır
 
