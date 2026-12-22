@@ -19,13 +19,14 @@ data class Detection(val box: RectF, val classId: Int, val score: Float)
 /**
  * YOLOv8 TFLite modelini çalıştırır.
  *
- * Model girişi: [1, S, S, 3] float32, 0..1 aralığında RGB.
+ * Model girişi: [1, S, S, 3] (NHWC) veya [1, 3, S, S] (NCHW) float32, 0..1 aralığında RGB.
+ * Ultralytics 8.4+ LiteRT export'u NCHW veriyor; ikisi de otomatik algılanır.
  * Model çıkışı: [1, 4 + sınıf sayısı, N] (cx, cy, w, h, sınıf skorları).
  * Görüntü oranı bozulmasın diye letterbox uygulanır (eğitimdekiyle aynı).
  */
 class CoinDetector(
     context: Context,
-    modelFile: String = "best_float16.tflite",
+    modelFile: String = "best.tflite",
     labelsFile: String = "values.txt",
     private val confThreshold: Float = 0.5f,
     private val iouThreshold: Float = 0.5f,
@@ -35,6 +36,7 @@ class CoinDetector(
 
     private val interpreter: Interpreter
     private val inputSize: Int
+    private val inputNchw: Boolean
     private val numClasses: Int
     private val numBoxes: Int
     private val channelsFirst: Boolean
@@ -55,8 +57,9 @@ class CoinDetector(
         val options = Interpreter.Options().apply { setNumThreads(4) }
         interpreter = Interpreter(loadModel(context, modelFile), options)
 
-        val inShape = interpreter.getInputTensor(0).shape()   // [1, S, S, 3]
-        inputSize = inShape[1]
+        val inShape = interpreter.getInputTensor(0).shape()   // [1, S, S, 3] veya [1, 3, S, S]
+        inputNchw = inShape[1] == 3
+        inputSize = if (inputNchw) inShape[2] else inShape[1]
         val outShape = interpreter.getOutputTensor(0).shape() // [1, 4+nc, N] veya [1, N, 4+nc]
         channelsFirst = outShape[1] < outShape[2]
         val channels = if (channelsFirst) outShape[1] else outShape[2]
@@ -94,10 +97,17 @@ class CoinDetector(
         // 2) Normalize edip giriş tamponuna yaz
         letterbox.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
         inputBuffer.rewind()
-        for (p in pixels) {
-            inputBuffer.putFloat(((p shr 16) and 0xFF) / 255f)
-            inputBuffer.putFloat(((p shr 8) and 0xFF) / 255f)
-            inputBuffer.putFloat((p and 0xFF) / 255f)
+        if (inputNchw) {
+            // Önce tüm R değerleri, sonra G, sonra B
+            for (shift in intArrayOf(16, 8, 0)) {
+                for (p in pixels) inputBuffer.putFloat(((p shr shift) and 0xFF) / 255f)
+            }
+        } else {
+            for (p in pixels) {
+                inputBuffer.putFloat(((p shr 16) and 0xFF) / 255f)
+                inputBuffer.putFloat(((p shr 8) and 0xFF) / 255f)
+                inputBuffer.putFloat((p and 0xFF) / 255f)
+            }
         }
 
         // 3) Çalıştır
