@@ -1,0 +1,162 @@
+package com.semih.madenipara
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import org.tensorflow.lite.Interpreter
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.MappedByteBuffer
+import java.nio.channels.FileChannel
+
+/** Bir tespit: kutu orijinal görüntü pikselinde. */
+data class Detection(val box: RectF, val classId: Int, val score: Float)
+
+/**
+ * YOLOv8 TFLite modelini çalıştırır.
+ *
+ * Model girişi: [1, S, S, 3] float32, 0..1 aralığında RGB.
+ * Model çıkışı: [1, 4 + sınıf sayısı, N] (cx, cy, w, h, sınıf skorları).
+ * Görüntü oranı bozulmasın diye letterbox uygulanır (eğitimdekiyle aynı).
+ */
+class CoinDetector(
+    context: Context,
+    modelFile: String = "best_float16.tflite",
+    labelsFile: String = "values.txt",
+    private val confThreshold: Float = 0.5f,
+    private val iouThreshold: Float = 0.5f,
+) {
+    val labels: List<String>
+    val values: List<Double>
+
+    private val interpreter: Interpreter
+    private val inputSize: Int
+    private val numClasses: Int
+    private val numBoxes: Int
+    private val channelsFirst: Boolean
+    private val inputBuffer: ByteBuffer
+    private val pixels: IntArray
+    private val output: Array<Array<FloatArray>>
+    private val letterbox: Bitmap
+    private val letterboxCanvas: Canvas
+    private val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    init {
+        // values.txt satırları: "sinif_adi,deger"  (Colab notebook'u üretiyor)
+        val rows = context.assets.open(labelsFile).bufferedReader().readLines()
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        labels = rows.map { it.substringBeforeLast(",") }
+        values = rows.map { it.substringAfterLast(",").toDouble() }
+
+        val options = Interpreter.Options().apply { setNumThreads(4) }
+        interpreter = Interpreter(loadModel(context, modelFile), options)
+
+        val inShape = interpreter.getInputTensor(0).shape()   // [1, S, S, 3]
+        inputSize = inShape[1]
+        val outShape = interpreter.getOutputTensor(0).shape() // [1, 4+nc, N] veya [1, N, 4+nc]
+        channelsFirst = outShape[1] < outShape[2]
+        val channels = if (channelsFirst) outShape[1] else outShape[2]
+        numBoxes = if (channelsFirst) outShape[2] else outShape[1]
+        numClasses = channels - 4
+        require(numClasses == labels.size) {
+            "Model $numClasses sınıf veriyor ama $labelsFile içinde ${labels.size} satır var"
+        }
+
+        inputBuffer = ByteBuffer.allocateDirect(4 * inputSize * inputSize * 3).order(ByteOrder.nativeOrder())
+        pixels = IntArray(inputSize * inputSize)
+        output = Array(1) { Array(outShape[1]) { FloatArray(outShape[2]) } }
+        letterbox = Bitmap.createBitmap(inputSize, inputSize, Bitmap.Config.ARGB_8888)
+        letterboxCanvas = Canvas(letterbox)
+    }
+
+    private fun loadModel(context: Context, name: String): MappedByteBuffer {
+        context.assets.openFd(name).use { fd ->
+            FileInputStream(fd.fileDescriptor).channel.use { ch ->
+                return ch.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
+            }
+        }
+    }
+
+    fun detect(bitmap: Bitmap): List<Detection> {
+        // 1) Letterbox: oranı koruyarak S x S kareye sığdır, boşlukları griyle doldur
+        val scale = minOf(inputSize.toFloat() / bitmap.width, inputSize.toFloat() / bitmap.height)
+        val newW = bitmap.width * scale
+        val newH = bitmap.height * scale
+        val padX = (inputSize - newW) / 2f
+        val padY = (inputSize - newH) / 2f
+        letterboxCanvas.drawColor(Color.rgb(114, 114, 114))
+        letterboxCanvas.drawBitmap(bitmap, null, RectF(padX, padY, padX + newW, padY + newH), drawPaint)
+
+        // 2) Normalize edip giriş tamponuna yaz
+        letterbox.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
+        inputBuffer.rewind()
+        for (p in pixels) {
+            inputBuffer.putFloat(((p shr 16) and 0xFF) / 255f)
+            inputBuffer.putFloat(((p shr 8) and 0xFF) / 255f)
+            inputBuffer.putFloat((p and 0xFF) / 255f)
+        }
+
+        // 3) Çalıştır
+        interpreter.run(inputBuffer, output)
+        val out = output[0]
+        fun at(c: Int, i: Int) = if (channelsFirst) out[c][i] else out[i][c]
+
+        // Ultralytics TFLite çıktısı genelde 0..1 normalize; değilse piksel cinsindendir
+        var maxCoord = 0f
+        for (i in 0 until numBoxes) maxCoord = maxOf(maxCoord, at(0, i))
+        val coordScale = if (maxCoord <= 1.5f) inputSize.toFloat() else 1f
+
+        // 4) Skor eşiği
+        val candidates = ArrayList<Detection>()
+        for (i in 0 until numBoxes) {
+            var best = 0
+            var bestScore = 0f
+            for (c in 0 until numClasses) {
+                val s = at(4 + c, i)
+                if (s > bestScore) { bestScore = s; best = c }
+            }
+            if (bestScore < confThreshold) continue
+
+            val cx = at(0, i) * coordScale
+            val cy = at(1, i) * coordScale
+            val w = at(2, i) * coordScale
+            val h = at(3, i) * coordScale
+            // letterbox koordinatlarından orijinal görüntüye geri dön
+            val box = RectF(
+                ((cx - w / 2) - padX) / scale,
+                ((cy - h / 2) - padY) / scale,
+                ((cx + w / 2) - padX) / scale,
+                ((cy + h / 2) - padY) / scale,
+            )
+            candidates.add(Detection(box, best, bestScore))
+        }
+
+        // 5) NMS: sınıftan bağımsız, çünkü aynı para iki sınıf olarak sayılmamalı
+        return nms(candidates)
+    }
+
+    private fun nms(dets: List<Detection>): List<Detection> {
+        val sorted = dets.sortedByDescending { it.score }.toMutableList()
+        val keep = ArrayList<Detection>()
+        while (sorted.isNotEmpty()) {
+            val top = sorted.removeAt(0)
+            keep.add(top)
+            sorted.removeAll { iou(top.box, it.box) > iouThreshold }
+        }
+        return keep
+    }
+
+    private fun iou(a: RectF, b: RectF): Float {
+        val ix = maxOf(0f, minOf(a.right, b.right) - maxOf(a.left, b.left))
+        val iy = maxOf(0f, minOf(a.bottom, b.bottom) - maxOf(a.top, b.top))
+        val inter = ix * iy
+        val union = a.width() * a.height() + b.width() * b.height() - inter
+        return if (union <= 0f) 0f else inter / union
+    }
+
+    fun close() = interpreter.close()
+}

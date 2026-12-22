@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Madeni Para Sayacı</string>
+    <string name="waiting">Kamerayı paralara doğru tut</string>
+    <string name="freeze">Dondur</string>
+    <string name="resume">Devam</string>
+    <string name="no_permission">Kamera izni olmadan uygulama çalışamaz</string>
+    <string name="model_missing">Model bulunamadı: assets klasörüne best_float16.tflite ekle</string>
+</resources>

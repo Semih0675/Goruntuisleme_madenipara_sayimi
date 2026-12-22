@@ -1,0 +1,15 @@
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+.DS_Store
+captures/
+
+# Model ve veri (büyük dosyalar repoya girmesin)
+*.pt
+*.zip
+datasets/
+runs/
