@@ -38,6 +38,7 @@ class CoinDetector(
     private val iouThreshold: Float = 0.5f,
     threads: Int = 4,
 ) {
+    var lastRunMs = 0.0
     val labels: List<String>
     val values: List<Double>
 
@@ -134,7 +135,9 @@ class CoinDetector(
 
         // 3) Çalıştır
         outputBuffer.rewind()
+        val t0 = System.nanoTime()
         interpreter.run(inputBuffer, outputBuffer)
+        lastRunMs = (System.nanoTime() - t0) / 1e6
         outputBuffer.rewind()
         outputBuffer.asFloatBuffer().get(output)
         val stride = numClasses + 4

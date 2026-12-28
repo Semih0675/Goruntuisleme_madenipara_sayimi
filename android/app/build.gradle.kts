@@ -9,7 +9,7 @@ android {
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "com.semih.madenipara"
+        applicationId = "com.semih.madenipara.bench"
         minSdk = 24
         targetSdk = 35
         versionCode = 1
