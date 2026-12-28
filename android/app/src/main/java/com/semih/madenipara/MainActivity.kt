@@ -40,6 +40,7 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile private var frozen = false
     private var lastFrameTime = 0L
+    private var lastBitmap: Bitmap? = null   // ekrandaki sonucun hesaplandığı kare
 
     private val turkish = Locale("tr", "TR")
 
@@ -70,8 +71,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.freezeButton.setOnClickListener {
-            frozen = !frozen
+            frozen = !frozen && lastBitmap != null
             binding.freezeButton.setText(if (frozen) R.string.resume else R.string.freeze)
+            // Telefon oynasa da halkalar paraların üstünde kalsın diye görüntü de donar
+            binding.frozenImage.setImageBitmap(if (frozen) lastBitmap else null)
+            binding.frozenImage.isVisible = frozen
         }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -124,6 +128,7 @@ class MainActivity : AppCompatActivity() {
 
         runOnUiThread {
             if (frozen) return@runOnUiThread
+            lastBitmap = bitmap
             binding.overlay.setResults(results, styles, bitmap.width, bitmap.height)
             showSummary(results, det)
             binding.fpsText.isVisible = true
