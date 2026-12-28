@@ -3,10 +3,13 @@ package com.semih.madenipara
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Matrix
 import android.os.Bundle
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
@@ -17,7 +20,12 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import com.semih.madenipara.databinding.ActivityMainBinding
+import com.semih.madenipara.databinding.ItemCoinBinding
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -27,6 +35,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var cameraExecutor: ExecutorService
     private var detector: CoinDetector? = null
+    private var styles: List<CoinStyle> = emptyList()
+    private var coinViews: List<ItemCoinBinding> = emptyList()   // sınıf sırasıyla
 
     @Volatile private var frozen = false
     private var lastFrameTime = 0L
@@ -41,17 +51,22 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        keepClearOfSystemBars()
 
         cameraExecutor = Executors.newSingleThreadExecutor()
 
         detector = try {
             CoinDetector(this)
         } catch (e: Exception) {
-            binding.totalText.setText(R.string.model_missing)
-            binding.detailText.text = e.message
+            binding.countText.text = getString(R.string.model_missing) + "\n" + e.message
             null
+        }
+        detector?.let {
+            createCoinViews(it)
+            showSummary(emptyList(), it)
         }
 
         binding.freezeButton.setOnClickListener {
@@ -109,25 +124,48 @@ class MainActivity : AppCompatActivity() {
 
         runOnUiThread {
             if (frozen) return@runOnUiThread
-            binding.overlay.setResults(results, det.labels, bitmap.width, bitmap.height)
+            binding.overlay.setResults(results, styles, bitmap.width, bitmap.height)
             showSummary(results, det)
+            binding.fpsText.isVisible = true
             binding.fpsText.text = String.format(Locale.US, "%.1f FPS · çıkarım %d ms", fps, inferenceMs)
         }
     }
 
-    private fun showSummary(results: List<Detection>, det: CoinDetector) {
-        if (results.isEmpty()) {
-            binding.totalText.setText(R.string.waiting)
-            binding.detailText.text = ""
-            return
+    /** Durum ve gezinme çubukları yazıların ve düğmenin üstüne gelmesin. */
+    private fun keepClearOfSystemBars() {
+        val panelPadding = binding.panel.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            binding.panel.updatePadding(bottom = panelPadding + bars.bottom)
+            binding.fpsText.translationY = bars.top.toFloat()
+            insets
         }
-        val total = results.sumOf { det.values[it.classId] }
-        binding.totalText.text = String.format(turkish, "%d para · toplam %.2f TL", results.size, total)
+    }
 
-        // "3 × 1 TL, 2 × 50 kr" gibi, değeri büyükten küçüğe
-        binding.detailText.text = results.groupingBy { it.classId }.eachCount()
-            .entries.sortedByDescending { det.values[it.key] }
-            .joinToString(", ") { "${it.value} × ${det.labels[it.key]}" }
+    /** Alttaki liste: her para türü için bir sütun, küçükten büyüğe. */
+    private fun createCoinViews(det: CoinDetector) {
+        styles = det.values.map { CoinStyle(it) }
+        coinViews = styles.map { style ->
+            ItemCoinBinding.inflate(layoutInflater, binding.breakdown, false).apply {
+                name.text = style.name
+                name.setTextColor(style.color)
+            }
+        }
+        det.values.indices.sortedBy { det.values[it] }.forEach { binding.breakdown.addView(coinViews[it].root) }
+    }
+
+    private fun showSummary(results: List<Detection>, det: CoinDetector) {
+        binding.countText.text = if (results.isEmpty()) getString(R.string.waiting) else "${results.size} para"
+        binding.totalText.text = String.format(turkish, "%.2f TL", results.sumOf { det.values[it.classId] })
+
+        val counts = results.groupingBy { it.classId }.eachCount()
+        coinViews.forEachIndexed { id, view ->
+            val n = counts[id] ?: 0
+            view.count.text = n.toString()
+            view.root.alpha = if (n > 0) 1f else 0.35f
+            // 5 TL az bulunur, listede yalnızca görüldüğünde yer kaplar
+            view.root.isVisible = n > 0 || det.values[id] < 5.0
+        }
     }
 
     private fun rotate(src: Bitmap, degrees: Int): Bitmap {

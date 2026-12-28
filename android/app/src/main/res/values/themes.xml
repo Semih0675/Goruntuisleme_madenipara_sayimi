@@ -1,3 +1,7 @@
 <resources>
-    <style name="Theme.MadeniPara" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Theme.MadeniPara" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">@color/on_accent</item>
+    </style>
 </resources>
