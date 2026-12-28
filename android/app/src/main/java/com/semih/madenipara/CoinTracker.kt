@@ -7,26 +7,37 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Bir karedeki para: merkez ve boyut kare kenarına bölünmüş (0..1), bütün sınıfların skorları. */
-class Coin(val x: Double, val y: Double, val w: Double, val h: Double, val scores: FloatArray)
+/**
+ * Bir karedeki para: merkez ve boyut kare kenarına bölünmüş (0..1), bütün sınıfların skorları.
+ * [rim] paranın ölçülen kenarı, ölçülemediyse null.
+ */
+class Coin(val x: Double, val y: Double, val w: Double, val h: Double, val scores: FloatArray, val rim: Ellipse? = null)
 
 /**
  * Aynı parayı arka arkaya gelen karelerde izler, skorunu ve boyunun ortalamasını alır.
  *
  * 5 ile 10 kuruşun çapı yalnızca %6 farklı, tek karede ölçülen boyun hatası da buna yakın.
  * Telefon sabit tutulunca ortalama bu hatayı küçültür; adet de kareden kareye oynamaz.
+ *
+ * 5/10 kuruş ayrımını, 1 TL'ye göre ölçülebildiyse, [SmallCoinRule] son 5 ölçümün ortancasıyla yapar.
  */
-class CoinTracker(private val refiner: SizeRefiner?) {
+class CoinTracker(private val refiner: SizeRefiner?, private val rule: SmallCoinRule? = null) {
 
     private class Track(var coin: Coin, var logSize: Double, val scores: DoubleArray) {
         var frames = 1
         var missed = 0
+        val ratios = ArrayDeque<Double>()   // kısa çap / 1 TL'nin kısa çapı, son ölçümler
     }
 
     /** İzlenen bir para: son görüldüğü yer ve karelerin ortalamasıyla bulunan sınıf. */
     class Tracked(val coin: Coin, val classId: Int, val score: Float)
 
     private var tracks = ArrayList<Track>()
+    private var previousWarning: GaugeWarning? = null
+
+    /** Karede 5/10 kuruş varken çap ölçülemiyorsa nedeni. Tek karelik aksamalar bildirilmez. */
+    var warning: GaugeWarning? = null
+        private set
 
     fun update(coins: List<Coin>): List<Tracked> {
         val pairs = match(coins)
@@ -66,7 +77,43 @@ class CoinTracker(private val refiner: SizeRefiner?) {
             DoubleArray(tracks.size) { tracks[it].coin.y },
             size, size, scores,
         ) ?: IntArray(tracks.size) { i -> scores[i].indices.maxByOrNull { scores[i][it] } ?: 0 }
+        rule?.let { applyRule(it, ids) }
         return tracks.mapIndexed { i, t -> Tracked(t.coin, ids[i], scores[i].max()) }
+    }
+
+    /** Bu karedeki çapları 1 TL'ye oranlar, 5/10 kuruşların sınıfını [ids] içinde düzeltir. */
+    private fun applyRule(rule: SmallCoinRule, ids: IntArray) {
+        val liras = tracks.indices.filter { ids[it] == rule.lira && tracks[it].missed == 0 }.map { tracks[it].coin }
+        val measured = liras.filter { it.rim != null }
+        val flat = measured.filter { it.rim!!.minor / it.rim.major >= SmallCoinRule.MIN_ASPECT }
+
+        var hasSmall = false
+        for ((i, t) in tracks.withIndex()) {
+            if (!rule.applies(ids[i])) continue
+            val rim = t.coin.rim
+            // En yakın 1 TL: ölçek kare boyunca az da olsa değişir
+            val lira = flat.minByOrNull { hypot(it.x - t.coin.x, it.y - t.coin.y) }?.rim
+            if (t.missed == 0 && rim != null && lira != null) {
+                t.ratios.addLast(rim.minor / lira.minor)
+                if (t.ratios.size > SmallCoinRule.FRAMES) t.ratios.removeFirst()
+            }
+            if (t.ratios.isNotEmpty()) ids[i] = rule.classify(median(t.ratios), ids[i])
+            if (rule.isFiveOrTen(ids[i])) hasSmall = true
+        }
+
+        val now = when {
+            !hasSmall || flat.isNotEmpty() -> null
+            liras.isEmpty() -> GaugeWarning.NO_LIRA
+            measured.isEmpty() -> GaugeWarning.UNCLEAR
+            else -> GaugeWarning.TILTED
+        }
+        if (now == null || now == previousWarning) warning = now
+        previousWarning = now
+    }
+
+    private fun median(values: Collection<Double>): Double {
+        val s = values.sorted()
+        return (s[(s.size - 1) / 2] + s[s.size / 2]) / 2
     }
 
     /** Her izi en yakın paraya bağla; bir para tek bir ize gider. */
@@ -105,7 +152,7 @@ class CoinTracker(private val refiner: SizeRefiner?) {
                 m[r][3] += f[r] * d
             }
         }
-        val s = SizeRefiner.solve3(m)
+        val s = SizeRefiner.solve(m)
         return { c -> s[0] + s[1] * (c.x - 0.5) + s[2] * (c.y - 0.5) }
     }
 

@@ -99,10 +99,12 @@ Kotlin ile yazıldı. Her kamera karesinde şu adımlar çalışır:
 3. TensorFlow Lite modeli çalışır.
 4. Skoru eşiğin altında kalan kutular atılır.
 5. Sınıftan bağımsız NMS uygulanır, böylece aynı para iki kez sayılmaz.
-6. Paraların türü, birbirlerine göre boylarıyla düzeltilir (aşağıda).
-7. Paraların değerleri toplanır, adetle birlikte ekrana yazılır.
+6. Paralar önceki karelerdeki yerleriyle eşleştirilir, skorların ve boyların ortalaması alınır.
+7. Paraların türü, birbirlerine göre boylarıyla düzeltilir (aşağıda).
+8. 5 ve 10 kuruş, çaplarının 1 TL'ye oranıyla ayrılır (aşağıda).
+9. Paraların değerleri toplanır, adetle birlikte ekrana yazılır.
 
-Eğitilen model TFLite'a çevrildi (12,8 MB). Aynı girdide PyTorch modeliyle karşılaştırıldığında kutular arasındaki fark en çok 0,001 piksel, skorlar arasındaki fark yaklaşık 10⁻⁷ çıktı. Yani dönüştürme doğruluğu düşürmedi.
+Eğitilen model TFLite'a çevrildi (12,8 MB). Aynı girdide PyTorch modeliyle karşılaştırıldığında kutular arasındaki fark en çok 0,001 piksel, skorlar arasındaki fark yaklaşık 10⁻⁷ çıktı. Yani dönüştürme doğruluğu düşürmedi. Uygulamada bu modelin 8 bit tam sayıya indirgenmiş hali kullanılır (int8, 3,4 MB). Tek karede, çap düzeltmesiyle birlikte toplamı doğru bulunan fotoğraf sayısı doğrulamada 181'den 178'e, testte 179'dan 173'e indi; karşılığında hız yaklaşık üç katına çıktı (Hız bölümü).
 
 ### Boyut bilgisiyle düzeltme
 
@@ -119,11 +121,41 @@ Burada a ölçeği, b ve c ise telefon eğik tutulduğunda ölçeğin kare boyun
 | Doğrulama | 174/279 | 181/279 |
 | Test | 173/280 (%62) | 179/280 (%64) |
 
-Kazanç küçük ama iki sette de aynı yöndedir. Test setinde 10 fotoğraf düzeldi, 4 fotoğraf bozuldu. 25 kuruşa kayan 10 kuruşlar 20'den 11'e indi. 5 ve 10 kuruşun çapı ise yalnızca %6 farklıdır, kutudan ölçülen boyun hatası %3-4 olduğu için bu iki parayı ayırmaya çoğu zaman yetmez. Tek başına boy, 5 ile 10 kuruşu ancak %74 doğrulukla ayırabildi. Kutu yerine paranın kenarına elips oturtmak da denendi, belirgin bir iyileşme vermedi.
+Kazanç küçük ama iki sette de aynı yöndedir. Test setinde 10 fotoğraf düzeldi, 4 fotoğraf bozuldu. 25 kuruşa kayan 10 kuruşlar 20'den 11'e indi. 5 ve 10 kuruşun çapı ise yalnızca %6 farklıdır, kutudan ölçülen boyun hatası %3-4 olduğu için bu iki parayı ayırmaya çoğu zaman yetmez. Tek başına boy, 5 ile 10 kuruşu ancak %74 doğrulukla ayırabildi. 
+### 5 ve 10 kuruşu 1 TL'ye göre ayırma
+
+Kutunun hatası, iki para arasındaki %6'lık farka yakındır. int8 modelde kutu paranın kenarından %10'a kadar kayabiliyor. Bu yüzden 5/10 kararı kutudan değil, paranın kendi kenarından verilir:
+
+1. Kutunun merkezinden dışarı 72 ışın çekilir, her ışında rengin en sert değiştiği nokta bulunur.
+2. Bu noktalara elips oturtulur, uymayan noktalar (yazı, gölge) atılır.
+3. Paranın kısa çapı, karedeki en yakın 1 TL'nin kısa çapına bölünür. Gerçek çaplardan beklenen oran 5 kuruş için 0,669, 10 kuruş için 0,707'dir. Sınır 0,685 alındı.
+4. Son 5 ölçümün ortancası kullanılır, böylece etiket kareden kareye değişmez.
+
+Model bu paralara 25 kuruş dediğinde de oran 5 ya da 10 kuruşu gösteriyorsa sınıf düzeltilir. Karede 1 TL yoksa ya da 1 TL'nin kısa/uzun çap oranı 0,97'nin altındaysa (telefon eğik) yeni ölçüm alınmaz ve ekranda uyarı gösterilir.
+
+Yöntem kendi çektiğimiz 9 fotoğrafta denendi. Her birinde Atatürklü yüzü üstte 4 adet 5 kuruş, 3 adet 10 kuruş ve 1 adet 1 TL vardır. Fotoğraflar uygulamanın kamera çözünürlüğüne (480 piksel genişlik) küçültüldü:
+
+| Dik çekilmiş 7 fotoğraf, tek kare | Yalnızca model + kutu boyu | 1 TL'ye göre çap |
+|---|---|---|
+| Türü doğru 5 ve 10 kuruş | 21/49 | 49/49 |
+
+Ölçülen oranlar 5 kuruşta 0,656-0,675, 10 kuruşta 0,687-0,714 çıktı. İki grup arasındaki boşluk dardır: aynı fotoğraflar 960 piksel genişlikte ölçülünce bir 10 kuruş 0,683 ile sınırın yanlış tarafında kaldı (48/49). Eğik çekilmiş diğer iki fotoğrafta (en/boy 0,95 ve 0,80) kural devreye girmedi, uyarı koşulu oluştu. Bu fotoğraflarda hep aynı 8 para vardır, sınır da bunların 5'ine bakılarak seçilmiştir. Sonuç başka paralarla ayrıca doğrulanmalıdır.
+
+Hazır veri setindeki fotoğraflar çoğunlukla eğik ya da oranı bozulmuş olduğu için kural orada nadiren devreye girer: toplamı doğru fotoğraf doğrulamada 178'den 176'ya indi, testte 173'te kaldı.
 
 ### Hız
 
-Telefondaki hız (FPS, çıkarım süresi) henüz ölçülmedi.
+Ölçümler Samsung Galaxy M33 (Android 16) ile yapıldı. İlk sürüm (float32 model) kamera açıkken kare başına yaklaşık 710 ms harcadı ve 1,3-1,4 FPS verdi.
+
+Aynı telefonda, kamera olmadan ölçülen model süreleri (2 iş parçacığı):
+
+| Model | Giriş | Süre |
+|---|---|---|
+| float32 | 640 | 459 ms |
+| int8 | 640 | 157 ms |
+| int8 | 480 | 87 ms |
+
+480 piksellik giriş doğrulamada toplamı doğru fotoğrafı 178'den 160'a düşürdüğü için 640 piksellik int8 model seçildi. Bu sürümün kamera açıkkenki hızı henüz ölçülmedi.
 
 ## 8. Hata analizi
 
@@ -148,12 +180,13 @@ Bu türden 60 hatalı kesit tek tek incelendi. Yaklaşık 50'sinde paranın **At
 
 Sınırlamalar:
 
+- 5 ve 10 kuruşun Atatürklü yüzleri ancak karede 1 TL varsa ve telefon dik tutuluyorsa güvenle ayrılır.
 - 5 TL için eğitimde yalnızca 20 örnek vardı, bu sınıf güvenilir değildir.
 - Veri setlerinde aynı para takımı birçok kez farklı dizilişle çekilmiştir (279 doğrulama fotoğrafında yalnızca 105 farklı para bileşimi var). Ayrıca test fotoğrafları da eğitimle aynı kaynaklardan gelir. Başka telefon, ışık ve zeminde sonuç daha düşük olabilir.
 
 Geliştirme önerileri:
 
-- Arka arkaya gelen karelerdeki boy ölçümlerinin ortalamasını almak. Bu, 5 ve 10 kuruşu ayırmaya yetecek ölçüm hassasiyetini sağlayabilir.
+- Telefonun eğimini hesaba katıp çap ölçümünü eğik çekimlerde de kullanmak, 1 TL yoksa 50 kuruşu ölçü almak.
 - Kendi çektiğimiz fotoğrafları, özellikle 5 TL'yi, eğitime eklemek.
 
 ## Kaynakça

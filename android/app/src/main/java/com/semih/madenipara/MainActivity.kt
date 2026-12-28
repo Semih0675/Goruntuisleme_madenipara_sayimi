@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         val start = SystemClock.uptimeMillis()
         val results = det.detect(bitmap)
         val inferenceMs = SystemClock.uptimeMillis() - start
+        val warning = det.warning
 
         val now = SystemClock.uptimeMillis()
         val fps = if (lastFrameTime > 0) 1000.0 / (now - lastFrameTime) else 0.0
@@ -131,6 +132,7 @@ class MainActivity : AppCompatActivity() {
             lastBitmap = bitmap
             binding.overlay.setResults(results, styles, bitmap.width, bitmap.height)
             showSummary(results, det)
+            showWarning(warning)
             binding.fpsText.isVisible = true
             binding.fpsText.text = String.format(Locale.US, "%.1f FPS · çıkarım %d ms", fps, inferenceMs)
         }
@@ -157,6 +159,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
         det.values.indices.sortedBy { det.values[it] }.forEach { binding.breakdown.addView(coinViews[it].root) }
+    }
+
+    private fun showWarning(warning: GaugeWarning?) {
+        binding.warningText.isVisible = warning != null
+        when (warning) {
+            GaugeWarning.NO_LIRA -> binding.warningText.setText(R.string.warning_no_lira)
+            GaugeWarning.TILTED -> binding.warningText.setText(R.string.warning_tilted)
+            GaugeWarning.UNCLEAR -> binding.warningText.setText(R.string.warning_unclear)
+            null -> Unit
+        }
     }
 
     private fun showSummary(results: List<Detection>, det: CoinDetector) {

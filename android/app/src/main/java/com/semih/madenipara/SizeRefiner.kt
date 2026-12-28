@@ -62,7 +62,7 @@ class SizeRefiner(diametersMm: List<Double>) {
                     m[r][3] += swr * f[r]
                 }
             }
-            val t = solve3(m)
+            val t = solve(m)
             val newQ = Array(n) { DoubleArray(k) }
             val newInlier = Array(n) { DoubleArray(k) }
             for (i in 0 until n) {
@@ -100,18 +100,19 @@ class SizeRefiner(diametersMm: List<Double>) {
         private const val SCORE_FLOOR = 0.003
         private const val ITERATIONS = 10
 
-        /** 3 bilinmeyenli doğrusal sistem, Gauss-Jordan. */
-        internal fun solve3(m: Array<DoubleArray>): DoubleArray {
-            for (c in 0..2) {
-                val pivot = (c..2).maxByOrNull { abs(m[it][c]) } ?: c
+        /** Doğrusal sistem, Gauss-Jordan; son sütun eşitliğin sağ tarafı. */
+        internal fun solve(m: Array<DoubleArray>): DoubleArray {
+            val n = m.size
+            for (c in 0 until n) {
+                val pivot = (c until n).maxByOrNull { abs(m[it][c]) } ?: c
                 val tmp = m[c]; m[c] = m[pivot]; m[pivot] = tmp
-                for (r in 0..2) {
+                for (r in 0 until n) {
                     if (r == c) continue
                     val f = m[r][c] / m[c][c]
-                    for (j in c..3) m[r][j] -= f * m[c][j]
+                    for (j in c..n) m[r][j] -= f * m[c][j]
                 }
             }
-            return DoubleArray(3) { m[it][3] / m[it][it] }
+            return DoubleArray(n) { m[it][n] / m[it][it] }
         }
     }
 }

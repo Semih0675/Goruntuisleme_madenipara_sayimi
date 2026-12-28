@@ -13,6 +13,7 @@ import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** Bir tespit: kutu orijinal görüntü pikselinde. */
 data class Detection(
@@ -57,6 +58,9 @@ class CoinDetector(
     private val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val tracker: CoinTracker
 
+    /** Son karede 5/10 kuruşun çapı ölçülemediyse nedeni. */
+    val warning: GaugeWarning? get() = tracker.warning
+
     init {
         // values.txt satırları: "sinif_adi,deger"  (Colab notebook'u üretiyor)
         val rows = context.assets.open(labelsFile).bufferedReader().readLines()
@@ -66,7 +70,11 @@ class CoinDetector(
 
         // Bütün paraların çapı biliniyorsa boyut düzeltmesi açılır
         val diameters = values.mapNotNull { SizeRefiner.DIAMETER_MM[(it * 100).roundToInt()] }
-        tracker = CoinTracker(if (diameters.size == values.size) SizeRefiner(diameters) else null)
+        val cents = values.map { (it * 100).roundToInt() }
+        val rule = if (cents.containsAll(listOf(5, 10, 25, 100))) {
+            SmallCoinRule(cents.indexOf(5), cents.indexOf(10), cents.indexOf(25), cents.indexOf(100))
+        } else null
+        tracker = CoinTracker(if (diameters.size == values.size) SizeRefiner(diameters) else null, rule)
 
         val options = Interpreter.Options().apply {
             setUseXNNPACK(true)   // açıkça istenmezse iş parçacığı sayısı dikkate alınmıyor
@@ -179,7 +187,7 @@ class CoinDetector(
         // 6) Önceki karelerle birleştir, türü paraların birbirine göre boyuyla düzelt
         val unit = scale.toDouble() / inputSize   // orijinal piksel -> 0..1
         return tracker.update(coins.map {
-            Coin(it.box.centerX() * unit, it.box.centerY() * unit, it.box.width() * unit, it.box.height() * unit, it.classScores)
+            Coin(it.box.centerX() * unit, it.box.centerY() * unit, it.box.width() * unit, it.box.height() * unit, it.classScores, rim(bitmap, it.box))
         }).map { t ->
             val c = t.coin
             val box = RectF(
@@ -188,6 +196,19 @@ class CoinDetector(
             )
             Detection(box, t.classId, t.score, c.scores)
         }
+    }
+
+    /** Kutunun içindeki paranın çapını, modele giren küçültülmüş kareden değil özgün görüntüden ölçer. */
+    private fun rim(bitmap: Bitmap, box: RectF): Ellipse? {
+        val size = sqrt(box.width() * box.height())
+        val reach = size * CoinGauge.REACH.toFloat()
+        val left = (box.centerX() - reach).toInt().coerceIn(0, bitmap.width - 1)
+        val top = (box.centerY() - reach).toInt().coerceIn(0, bitmap.height - 1)
+        val w = (box.centerX() + reach).toInt().coerceIn(left, bitmap.width - 1) - left + 1
+        val h = (box.centerY() + reach).toInt().coerceIn(top, bitmap.height - 1) - top + 1
+        val crop = IntArray(w * h)
+        bitmap.getPixels(crop, 0, w, left, top, w, h)
+        return CoinGauge.measure(crop, w, h, (box.centerX() - left).toDouble(), (box.centerY() - top).toDouble(), size.toDouble())
     }
 
     private fun nms(dets: List<Detection>): List<Detection> {

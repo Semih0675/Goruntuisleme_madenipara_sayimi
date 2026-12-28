@@ -8,7 +8,7 @@ Ekranda örneğin şöyle görünür: **8 para · toplam 3,75 TL** (3 × 1 TL, 1
 
 1. **Veri:** Çoğunda 5-15 karışık para olan üç açık veri seti birleştirilir (yaklaşık 2.800 fotoğraf, 23.600 etiketli para). 5 TL madeni para örneği çok az olduğu için bu sınıf henüz güvenilir değil.
 2. **Model:** YOLOv8n nesne tespiti, Google Colab'da eğitilir.
-3. **Mobil:** Model TFLite'a çevrilir; Android'de CameraX ile alınan her kare letterbox ile 640×640'a getirilir, model çalıştırılır, NMS uygulanır, küçük paraların türü çap farklarıyla düzeltilir ve tespit edilen paraların değerleri toplanır.
+3. **Mobil:** Model TFLite'a çevrilir; Android'de CameraX ile alınan her kare letterbox ile 640×640'a getirilir, model çalıştırılır, NMS uygulanır, küçük paraların türü çap farklarıyla düzeltilir (5 ve 10 kuruş, 1 TL'ye oranla) ve tespit edilen paraların değerleri toplanır.
 
 ## Sonuç
 
@@ -17,6 +17,8 @@ Modelin eğitimde görmediği 280 fotoğrafta (2.583 para):
 - mAP@50: 0,979
 - Para adedi doğru: 251/280 fotoğraf (%90)
 - Toplam tutar tam doğru: 179/280 fotoğraf (%64, çap düzeltmesiyle), ortalama hata 0,09 TL
+
+Bu sayılar küçültülmemiş model içindir. Telefondaki int8 model daha hızlıdır, aynı ölçümde tek karede 173/280 verir.
 
 Hataların çoğu portreli yüzü üstte duran 5, 10 ve 25 kuruşlardadır, çünkü bu yüzler neredeyse aynıdır. Ayrıntılar `rapor/RAPOR.md` içinde.
 
