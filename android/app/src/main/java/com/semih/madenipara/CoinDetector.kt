@@ -36,6 +36,7 @@ class CoinDetector(
     labelsFile: String = "values.txt",
     private val confThreshold: Float = 0.4f,
     private val iouThreshold: Float = 0.5f,
+    threads: Int = 4,
 ) {
     val labels: List<String>
     val values: List<Double>
@@ -47,8 +48,10 @@ class CoinDetector(
     private val numBoxes: Int
     private val channelsFirst: Boolean
     private val inputBuffer: ByteBuffer
+    private val input: FloatArray
     private val pixels: IntArray
-    private val output: Array<Array<FloatArray>>
+    private val outputBuffer: ByteBuffer
+    private val output: FloatArray
     private val letterbox: Bitmap
     private val letterboxCanvas: Canvas
     private val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -65,7 +68,7 @@ class CoinDetector(
         val diameters = values.mapNotNull { SizeRefiner.DIAMETER_MM[(it * 100).roundToInt()] }
         sizeRefiner = if (diameters.size == values.size) SizeRefiner(diameters) else null
 
-        val options = Interpreter.Options().apply { setNumThreads(4) }
+        val options = Interpreter.Options().apply { setNumThreads(threads) }
         interpreter = Interpreter(loadModel(context, modelFile), options)
 
         val inShape = interpreter.getInputTensor(0).shape()   // [1, S, S, 3] veya [1, 3, S, S]
@@ -82,7 +85,9 @@ class CoinDetector(
 
         inputBuffer = ByteBuffer.allocateDirect(4 * inputSize * inputSize * 3).order(ByteOrder.nativeOrder())
         pixels = IntArray(inputSize * inputSize)
-        output = Array(1) { Array(outShape[1]) { FloatArray(outShape[2]) } }
+        input = FloatArray(inputSize * inputSize * 3)
+        outputBuffer = ByteBuffer.allocateDirect(4 * outShape[1] * outShape[2]).order(ByteOrder.nativeOrder())
+        output = FloatArray(outShape[1] * outShape[2])
         letterbox = Bitmap.createBitmap(inputSize, inputSize, Bitmap.Config.ARGB_8888)
         letterboxCanvas = Canvas(letterbox)
     }
@@ -107,24 +112,33 @@ class CoinDetector(
 
         // 2) Normalize edip giriş tamponuna yaz
         letterbox.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
-        inputBuffer.rewind()
+        // (önce diziye, sonra topluca tampona: tek tek putFloat telefonda çok yavaş)
+        val n = pixels.size
         if (inputNchw) {
-            // Önce tüm R değerleri, sonra G, sonra B
-            for (shift in intArrayOf(16, 8, 0)) {
-                for (p in pixels) inputBuffer.putFloat(((p shr shift) and 0xFF) / 255f)
+            for (i in 0 until n) {
+                val p = pixels[i]
+                input[i] = ((p shr 16) and 0xFF) * SCALE
+                input[n + i] = ((p shr 8) and 0xFF) * SCALE
+                input[2 * n + i] = (p and 0xFF) * SCALE
             }
         } else {
-            for (p in pixels) {
-                inputBuffer.putFloat(((p shr 16) and 0xFF) / 255f)
-                inputBuffer.putFloat(((p shr 8) and 0xFF) / 255f)
-                inputBuffer.putFloat((p and 0xFF) / 255f)
+            for (i in 0 until n) {
+                val p = pixels[i]
+                input[3 * i] = ((p shr 16) and 0xFF) * SCALE
+                input[3 * i + 1] = ((p shr 8) and 0xFF) * SCALE
+                input[3 * i + 2] = (p and 0xFF) * SCALE
             }
         }
+        inputBuffer.rewind()
+        inputBuffer.asFloatBuffer().put(input)
 
         // 3) Çalıştır
-        interpreter.run(inputBuffer, output)
-        val out = output[0]
-        fun at(c: Int, i: Int) = if (channelsFirst) out[c][i] else out[i][c]
+        outputBuffer.rewind()
+        interpreter.run(inputBuffer, outputBuffer)
+        outputBuffer.rewind()
+        outputBuffer.asFloatBuffer().get(output)
+        val stride = numClasses + 4
+        fun at(c: Int, i: Int) = if (channelsFirst) output[c * numBoxes + i] else output[i * stride + c]
 
         // Ultralytics TFLite çıktısı genelde 0..1 normalize; değilse piksel cinsindendir
         var maxCoord = 0f
@@ -192,4 +206,8 @@ class CoinDetector(
     }
 
     fun close() = interpreter.close()
+
+    private companion object {
+        const val SCALE = 1f / 255f
+    }
 }
