@@ -34,7 +34,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var cameraExecutor: ExecutorService
-    private var detector: CoinDetector? = null
+    @Volatile private var detector: CoinDetector? = null
     private var styles: List<CoinStyle> = emptyList()
     private var coinViews: List<ItemCoinBinding> = emptyList()   // sınıf sırasıyla
 
@@ -181,7 +181,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // Son kare hâlâ işleniyor olabilir: modeli aynı iş parçacığında, o kare bitince kapat
+        cameraExecutor.execute {
+            detector?.close()
+            detector = null
+        }
         cameraExecutor.shutdown()
-        detector?.close()
     }
 }

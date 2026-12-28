@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Madeni Para Sayacı</string>
+    <string name="app_name">Para Sayacı</string>
     <string name="waiting">Kamerayı paralara yukarıdan tut</string>
     <string name="freeze">Dondur</string>
     <string name="resume">Devam et</string>
