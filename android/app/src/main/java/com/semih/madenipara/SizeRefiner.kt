@@ -89,20 +89,6 @@ class SizeRefiner(diametersMm: List<Double>) {
         return p
     }
 
-    /** 3 bilinmeyenli doğrusal sistem, Gauss-Jordan. */
-    private fun solve3(m: Array<DoubleArray>): DoubleArray {
-        for (c in 0..2) {
-            val pivot = (c..2).maxByOrNull { abs(m[it][c]) } ?: c
-            val tmp = m[c]; m[c] = m[pivot]; m[pivot] = tmp
-            for (r in 0..2) {
-                if (r == c) continue
-                val f = m[r][c] / m[c][c]
-                for (j in c..3) m[r][j] -= f * m[c][j]
-            }
-        }
-        return DoubleArray(3) { m[it][3] / m[it][it] }
-    }
-
     companion object {
         /** Tedavüldeki paraların çapı (mm); anahtar paranın kuruş değeri. */
         val DIAMETER_MM = mapOf(5 to 17.5, 10 to 18.5, 25 to 20.5, 50 to 23.85, 100 to 26.15, 500 to 28.15)
@@ -113,5 +99,19 @@ class SizeRefiner(diametersMm: List<Double>) {
         private const val TILT_RIDGE = 10.0
         private const val SCORE_FLOOR = 0.003
         private const val ITERATIONS = 10
+
+        /** 3 bilinmeyenli doğrusal sistem, Gauss-Jordan. */
+        internal fun solve3(m: Array<DoubleArray>): DoubleArray {
+            for (c in 0..2) {
+                val pivot = (c..2).maxByOrNull { abs(m[it][c]) } ?: c
+                val tmp = m[c]; m[c] = m[pivot]; m[pivot] = tmp
+                for (r in 0..2) {
+                    if (r == c) continue
+                    val f = m[r][c] / m[c][c]
+                    for (j in c..3) m[r][j] -= f * m[c][j]
+                }
+            }
+            return DoubleArray(3) { m[it][3] / m[it][it] }
+        }
     }
 }

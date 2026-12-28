@@ -36,7 +36,7 @@ class CoinDetector(
     labelsFile: String = "values.txt",
     private val confThreshold: Float = 0.4f,
     private val iouThreshold: Float = 0.5f,
-    threads: Int = 4,
+    threads: Int = 2,   // telefonlarda genelde iki hızlı çekirdek var
 ) {
     val labels: List<String>
     val values: List<Double>
@@ -55,7 +55,7 @@ class CoinDetector(
     private val letterbox: Bitmap
     private val letterboxCanvas: Canvas
     private val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val sizeRefiner: SizeRefiner?
+    private val tracker: CoinTracker
 
     init {
         // values.txt satırları: "sinif_adi,deger"  (Colab notebook'u üretiyor)
@@ -66,9 +66,12 @@ class CoinDetector(
 
         // Bütün paraların çapı biliniyorsa boyut düzeltmesi açılır
         val diameters = values.mapNotNull { SizeRefiner.DIAMETER_MM[(it * 100).roundToInt()] }
-        sizeRefiner = if (diameters.size == values.size) SizeRefiner(diameters) else null
+        tracker = CoinTracker(if (diameters.size == values.size) SizeRefiner(diameters) else null)
 
-        val options = Interpreter.Options().apply { setNumThreads(threads) }
+        val options = Interpreter.Options().apply {
+            setUseXNNPACK(true)   // açıkça istenmezse iş parçacığı sayısı dikkate alınmıyor
+            setNumThreads(threads)
+        }
         interpreter = Interpreter(loadModel(context, modelFile), options)
 
         val inShape = interpreter.getInputTensor(0).shape()   // [1, S, S, 3] veya [1, 3, S, S]
@@ -173,17 +176,18 @@ class CoinDetector(
         // 5) NMS: sınıftan bağımsız, çünkü aynı para iki sınıf olarak sayılmamalı
         val coins = nms(candidates)
 
-        // 6) Türü, paraların birbirine göre boyuyla düzelt
-        val refiner = sizeRefiner ?: return coins
+        // 6) Önceki karelerle birleştir, türü paraların birbirine göre boyuyla düzelt
         val unit = scale.toDouble() / inputSize   // orijinal piksel -> 0..1
-        val ids = refiner.refine(
-            DoubleArray(coins.size) { coins[it].box.centerX() * unit },
-            DoubleArray(coins.size) { coins[it].box.centerY() * unit },
-            DoubleArray(coins.size) { coins[it].box.width() * unit },
-            DoubleArray(coins.size) { coins[it].box.height() * unit },
-            coins.map { it.classScores },
-        )
-        return coins.mapIndexed { i, d -> d.copy(classId = ids[i]) }
+        return tracker.update(coins.map {
+            Coin(it.box.centerX() * unit, it.box.centerY() * unit, it.box.width() * unit, it.box.height() * unit, it.classScores)
+        }).map { t ->
+            val c = t.coin
+            val box = RectF(
+                ((c.x - c.w / 2) / unit).toFloat(), ((c.y - c.h / 2) / unit).toFloat(),
+                ((c.x + c.w / 2) / unit).toFloat(), ((c.y + c.h / 2) / unit).toFloat(),
+            )
+            Detection(box, t.classId, t.score, c.scores)
+        }
     }
 
     private fun nms(dets: List<Detection>): List<Detection> {
