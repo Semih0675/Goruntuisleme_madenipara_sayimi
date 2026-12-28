@@ -155,7 +155,18 @@ Aynı telefonda, kamera olmadan ölçülen model süreleri (2 iş parçacığı)
 | int8 | 640 | 157 ms |
 | int8 | 480 | 87 ms |
 
-480 piksellik giriş doğrulamada toplamı doğru fotoğrafı 178'den 160'a düşürdüğü için 640 piksellik int8 model seçildi. Bu sürümün kamera açıkkenki hızı henüz ölçülmedi.
+480 piksellik giriş doğrulamada toplamı doğru fotoğrafı 178'den 160'a düşürdüğü için 640 piksellik int8 model seçildi.
+
+Çap ölçümü de dahil son sürüm, kamera açıkken aynı telefonda ölçüldü (46 saniyede 20 okuma):
+
+| | İlk sürüm | Son sürüm |
+|---|---|---|
+| Kare başına süre (ortanca) | yaklaşık 710 ms | 132 ms (113-137) |
+| FPS | 1,3-1,4 | 7,2 (7,0-8,4) |
+
+Hemen ardından alınan 6 okumada hız 5,6-6,5 FPS'e (148-169 ms) indi. Nedeni araştırılmadı, telefonun ısınması olabilir.
+
+Aynı denemede masada 17 para vardı. Sayıları okunabilen 12 ekran görüntüsünün 9'unda sonuç aynı çıktı (6,50 TL). Farklı çıkan 3 görüntüde telefon oynuyordu ya da paraların üstünde el vardı; bunların ikisinde uyarı da çıkmadı. Bu yüzden sonuç, telefon 1-2 saniye sabit tutulduktan sonra okunmalıdır.
 
 ## 8. Hata analizi
 
@@ -181,6 +192,7 @@ Bu türden 60 hatalı kesit tek tek incelendi. Yaklaşık 50'sinde paranın **At
 Sınırlamalar:
 
 - 5 ve 10 kuruşun Atatürklü yüzleri ancak karede 1 TL varsa ve telefon dik tutuluyorsa güvenle ayrılır.
+- Telefon oynarken ya da paraların bir kısmı kapalıyken sonuç geçici olarak yanlış çıkabilir, uygulama bunu her zaman bildirmez.
 - 5 TL için eğitimde yalnızca 20 örnek vardı, bu sınıf güvenilir değildir.
 - Veri setlerinde aynı para takımı birçok kez farklı dizilişle çekilmiştir (279 doğrulama fotoğrafında yalnızca 105 farklı para bileşimi var). Ayrıca test fotoğrafları da eğitimle aynı kaynaklardan gelir. Başka telefon, ışık ve zeminde sonuç daha düşük olabilir.
 
